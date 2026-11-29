@@ -15,11 +15,48 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Prepare export templates and editor settings
+      - name: Prepare Android SDK paths and export templates
+        shell: bash
         run: |
-          mkdir -v -p ~/.local/share/godot/export_templates ~/.config/godot
-          mv /root/.local/share/godot/export_templates/${GODOT_VERSION}.stable ~/.local/share/godot/export_templates/ || true
-          [ -f /root/.config/godot/editor_settings-4.tres ] && cp /root/.config/godot/editor_settings-4.tres ~/.config/godot/ || true
+          set -euo pipefail
+          mkdir -p "$HOME/.local/share/godot/export_templates" "$HOME/.config/godot"
+          if [ -d "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" ]; then
+            cp -a "/root/.local/share/godot/export_templates/${GODOT_VERSION}.stable" "$HOME/.local/share/godot/export_templates/"
+          fi
+
+          JAVA_BIN="$(readlink -f "$(command -v java)")"
+          JAVA_HOME_DETECTED="$(dirname "$(dirname "$JAVA_BIN")")"
+
+          ANDROID_SDK_DETECTED=""
+          for candidate in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" /opt/android-sdk /usr/lib/android-sdk /root/.android-sdk; do
+            if [ -n "$candidate" ] && [ -d "$candidate/platforms" ]; then
+              ANDROID_SDK_DETECTED="$candidate"
+              break
+            fi
+          done
+          if [ -z "$ANDROID_SDK_DETECTED" ]; then
+            ANDROID_JAR="$(find / -type f -path '*/platforms/android-*/android.jar' -print -quit 2>/dev/null || true)"
+            if [ -n "$ANDROID_JAR" ]; then
+              ANDROID_SDK_DETECTED="${ANDROID_JAR%%/platforms/*}"
+            fi
+          fi
+
+          echo "Detected Java: $JAVA_HOME_DETECTED"
+          echo "Detected Android SDK: ${ANDROID_SDK_DETECTED:-NOT FOUND}"
+          test -d "$JAVA_HOME_DETECTED"
+          test -n "$ANDROID_SDK_DETECTED"
+          test -d "$ANDROID_SDK_DETECTED/platforms"
+
+          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME_DETECTED"
+          export/android/android_sdk_path = "$ANDROID_SDK_DETECTED"
+          EOF
+
+          echo "Installed Android build-tools:"
+          ls -1 "$ANDROID_SDK_DETECTED/build-tools" || true
 
       - name: Create debug keystore
         run: |
